@@ -1,0 +1,62 @@
+{
+  "name": "@honeybee-ai/stinger",
+  "version": "0.1.0",
+  "description": "LLM-native Web Components — streaming JSONL to real DOM",
+  "type": "module",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./engine": {
+      "types": "./dist/render/index.d.ts",
+      "import": "./dist/render/index.js"
+    },
+    "./mcp": {
+      "types": "./dist/render/mcp.d.ts",
+      "import": "./dist/render/mcp.js"
+    },
+    "./archetypes": {
+      "types": "./dist/render/archetypes/index.d.ts",
+      "import": "./dist/render/archetypes/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "protocol.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@honeybee-ai/carapace": "^1.0.2"
+  },
+  "devDependencies": {
+    "@types/node": "^25.2.3",
+    "esbuild": "^0.27.3",
+    "happy-dom": "^17.4.4",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  },
+  "keywords": [
+    "web-components",
+    "llm",
+    "streaming",
+    "ui",
+    "jsonl",
+    "custom-elements",
+    "shadow-dom",
+    "render-engine"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/honeybee-ai/stinger.git"
+  }
+}

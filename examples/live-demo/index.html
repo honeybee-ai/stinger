@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stinger Live — Remote-Controlled UI</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0a0a1a;
+    --surface: #12122a;
+    --border: #1e1e3a;
+    --accent: #6366f1;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --green: #22c55e;
+    --red: #ef4444;
+    --yellow: #eab308;
+  }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ─────────────────────────────────────────────────── */
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 24px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .header h1 {
+    font-size: 16px;
+    font-weight: 600;
+    background: linear-gradient(135deg, #818cf8, #6366f1);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .header .subtitle {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .status {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--red);
+    transition: background 0.3s;
+  }
+  .status-dot.connected { background: var(--green); }
+  .status-dot.connecting { background: var(--yellow); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: 0.5; } }
+
+  .stats {
+    display: flex;
+    gap: 16px;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: ui-monospace, monospace;
+  }
+  .stats span { color: var(--text); font-weight: 600; }
+
+  /* ── Render area ────────────────────────────────────────────── */
+  .render-area {
+    flex: 1;
+    overflow: auto;
+    position: relative;
+  }
+  .render-area.dark-mode { background: #1a1a2e; }
+
+  #render-target {
+    width: 100%;
+    min-height: 100%;
+  }
+
+  .placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: var(--muted);
+  }
+  .placeholder .icon { font-size: 48px; opacity: 0.3; }
+  .placeholder p { font-size: 14px; }
+  .placeholder .hint {
+    font-size: 11px;
+    color: var(--muted);
+    opacity: 0.6;
+    max-width: 400px;
+    text-align: center;
+    line-height: 1.6;
+  }
+  .placeholder.hidden { display: none; }
+
+  /* ── Event log ──────────────────────────────────────────────── */
+  .log-bar {
+    display: flex;
+    align-items: center;
+    padding: 6px 24px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+    gap: 12px;
+  }
+  .log-bar label {
+    font-size: 11px;
+    color: var(--muted);
+    cursor: pointer;
+    user-select: none;
+  }
+  .log-area {
+    max-height: 0;
+    overflow: auto;
+    background: #050510;
+    font-family: ui-monospace, monospace;
+    font-size: 11px;
+    line-height: 1.6;
+    transition: max-height 0.3s;
+    flex-shrink: 0;
+  }
+  .log-area.open { max-height: 200px; padding: 8px 24px; }
+  .log-line { color: var(--muted); }
+  .log-line.render { color: var(--green); }
+  .log-line.control { color: var(--yellow); }
+  .log-line.error { color: var(--red); }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Stinger Live</h1>
+  <span class="subtitle">Remote-controlled UI rendering</span>
+  <div class="stats">
+    Lines: <span id="stat-lines">0</span>
+    &nbsp;|&nbsp;
+    Events: <span id="stat-events">0</span>
+  </div>
+  <div class="status">
+    <div class="status-dot" id="status-dot"></div>
+    <span id="status-text">Disconnected</span>
+  </div>
+</div>
+
+<div class="render-area" id="render-area">
+  <div class="placeholder" id="placeholder">
+    <div class="icon">&#x1F3AF;</div>
+    <p>Waiting for render commands...</p>
+    <span class="hint">
+      This page is controlled remotely via incubator events.<br>
+      Publish <code>render.line</code> events to build the UI.
+    </span>
+  </div>
+  <div id="render-target"></div>
+</div>
+
+<div class="log-bar">
+  <label><input type="checkbox" id="log-toggle"> Show event log</label>
+</div>
+<div class="log-area" id="log-area"></div>
+
+<script type="module">
+import { StingerApp } from '/dist/stinger.browser.js';
+
+const $ = (id) => document.getElementById(id);
+const statusDot = $('status-dot');
+const statusText = $('status-text');
+const statLines = $('stat-lines');
+const statEvents = $('stat-events');
+const placeholder = $('placeholder');
+const renderArea = $('render-area');
+const logArea = $('log-area');
+const logToggle = $('log-toggle');
+
+let app = null;
+let ws = null;
+let lineCount = 0;
+let eventCount = 0;
+const seenEventIds = new Set();
+
+// ── Init Stinger ──
+async function init() {
+  app = await StingerApp.create('#render-target', { scan: false });
+  connect();
+}
+
+// ── WebSocket ──
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const url = `${proto}://${location.host}/ws?namespace=default&since=0`;
+
+  statusDot.className = 'status-dot connecting';
+  statusText.textContent = 'Connecting...';
+
+  ws = new WebSocket(url);
+
+  ws.onopen = () => {
+    statusDot.className = 'status-dot connected';
+    statusText.textContent = 'Connected';
+    log('Connected to incubator', 'control');
+  };
+
+  ws.onmessage = (evt) => {
+    let msg;
+    try { msg = JSON.parse(evt.data); } catch { return; }
+
+    if (msg.type === 'ping') return;
+    if (msg.type === 'replay_done') { log('Replay complete', 'control'); return; }
+    if (msg.type === 'publish_ack' || msg.type === 'reset_ack') return;
+
+    if (msg.type === 'event' && msg.event) {
+      handleEvent(msg.event);
+    }
+  };
+
+  ws.onclose = () => {
+    statusDot.className = 'status-dot';
+    statusText.textContent = 'Disconnected';
+    log('Disconnected — reconnecting in 3s...', 'error');
+    setTimeout(connect, 3000);
+  };
+
+  ws.onerror = () => {
+    log('WebSocket error', 'error');
+  };
+}
+
+// ── Event handling ──
+function handleEvent(event) {
+  // Deduplicate
+  if (event.id != null) {
+    if (seenEventIds.has(event.id)) return;
+    seenEventIds.add(event.id);
+  }
+
+  eventCount++;
+  statEvents.textContent = eventCount;
+
+  const eventType = event.type || '';
+  const data = typeof event.data === 'string' ? tryParse(event.data) : (event.data || {});
+
+  // ── Render commands ──
+  if (eventType === 'render.line') {
+    const line = data.line || data;
+    if (typeof line === 'string' && line.startsWith('{')) {
+      applyLine(line);
+    }
+  }
+
+  // ── Batch render (multiple lines at once) ──
+  else if (eventType === 'render.batch') {
+    const lines = data.lines || [];
+    for (const line of lines) {
+      if (typeof line === 'string') applyLine(line);
+    }
+  }
+
+  // ── Control commands ──
+  else if (eventType === 'render.freeze') {
+    app.freeze();
+    log('Frozen (buffering)', 'control');
+  }
+  else if (eventType === 'render.thaw') {
+    app.thaw();
+    log('Thawed (DOM swap)', 'control');
+  }
+  else if (eventType === 'render.reset') {
+    app.reset();
+    placeholder.classList.remove('hidden');
+    renderArea.classList.remove('dark-mode');
+    lineCount = 0;
+    statLines.textContent = '0';
+    log('Reset', 'control');
+  }
+
+  // ── Unknown events — log only ──
+  else {
+    log(`Event: ${eventType}`, '');
+  }
+}
+
+function applyLine(line) {
+  try {
+    const parsed = JSON.parse(line);
+    if (!parsed.pass) return;
+
+    app.apply(line);
+    lineCount++;
+    statLines.textContent = lineCount;
+    placeholder.classList.add('hidden');
+
+    // Dark mode detection
+    if (parsed.pass === 'theme' && parsed.mode === 'dark') {
+      renderArea.classList.add('dark-mode');
+    } else if (parsed.pass === 'theme' && parsed.mode === 'light') {
+      renderArea.classList.remove('dark-mode');
+    }
+
+    log(`${parsed.pass}: ${parsed.id || parsed.archetype || JSON.stringify(parsed).slice(0, 60)}`, 'render');
+  } catch (e) {
+    log(`Apply error: ${e.message}`, 'error');
+  }
+}
+
+function tryParse(s) {
+  try { return JSON.parse(s); } catch { return s; }
+}
+
+// ── Log ──
+logToggle.addEventListener('change', () => {
+  logArea.classList.toggle('open', logToggle.checked);
+});
+
+function log(text, cls = '') {
+  const div = document.createElement('div');
+  div.className = `log-line ${cls}`;
+  div.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+  logArea.appendChild(div);
+  logArea.scrollTop = logArea.scrollHeight;
+}
+
+init();
+</script>
+</body>
+</html>

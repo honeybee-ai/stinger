@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stinger — LLM to DOM in Real-Time</title>
+<style>
+  *, *::before, *::after {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  :root {
+    --panel-bg: #0d0d1f;
+    --panel-surface: rgba(255, 255, 255, 0.03);
+    --panel-border: rgba(255, 255, 255, 0.06);
+    --panel-border-hover: rgba(255, 255, 255, 0.12);
+    --accent: #6366f1;
+    --accent-glow: rgba(99, 102, 241, 0.25);
+    --accent-hover: #818cf8;
+    --text: #e2e8f0;
+    --text-muted: #64748b;
+    --text-dim: #475569;
+    --error: #ef4444;
+    --error-bg: rgba(239, 68, 68, 0.08);
+    --error-border: rgba(239, 68, 68, 0.2);
+    --success: #10b981;
+    --warning: #f59e0b;
+    --font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: ui-monospace, 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
+  }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    font-family: var(--font);
+    background: #0a0a1a;
+    color: var(--text);
+  }
+
+  /* ── Layout ───────────────────────────────────────────────────── */
+
+  .app {
+    display: flex;
+    height: 100vh;
+  }
+
+  .panel {
+    width: 380px;
+    min-width: 380px;
+    background: var(--panel-bg);
+    border-right: 1px solid var(--panel-border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .panel::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.04) 0%, transparent 50%);
+    pointer-events: none;
+  }
+
+  .render-area {
+    flex: 1;
+    overflow: auto;
+    background: #f8fafc;
+    position: relative;
+  }
+
+  .render-area.dark-mode {
+    background: #0f0f23;
+  }
+
+  /* ── Panel Header ─────────────────────────────────────────────── */
+
+  .panel-header {
+    padding: 24px 24px 16px;
+    position: relative;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 4px;
+  }
+
+  .brand-icon {
+    width: 32px;
+    height: 32px;
+    background: linear-gradient(135deg, var(--accent), #a78bfa);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    box-shadow: 0 0 20px var(--accent-glow);
+  }
+
+  .brand h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    background: linear-gradient(135deg, #fff, #c7d2fe);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .brand-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+    letter-spacing: 0.5px;
+    margin-left: 42px;
+  }
+
+  /* ── Panel Body ───────────────────────────────────────────────── */
+
+  .panel-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 24px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .panel-body::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  .panel-body::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .panel-body::-webkit-scrollbar-thumb {
+    background: var(--panel-border);
+    border-radius: 4px;
+  }
+
+  /* ── Form Elements ────────────────────────────────────────────── */
+
+  .field-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .field-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--text-muted);
+  }
+
+  .radio-group {
+    display: flex;
+    gap: 4px;
+    background: var(--panel-surface);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 3px;
+  }
+
+  .radio-option {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all 0.15s ease;
+    border: none;
+    background: none;
+  }
+
+  .radio-option:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  .radio-option.active {
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 2px 8px var(--accent-glow);
+  }
+
+  .radio-option .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.6;
+  }
+
+  .radio-option.active .dot {
+    background: #fff;
+    opacity: 1;
+    box-shadow: 0 0 6px rgba(255, 255, 255, 0.5);
+  }
+
+  input[type="text"],
+  input[type="password"],
+  select,
+  textarea {
+    width: 100%;
+    background: var(--panel-surface);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 13px;
+    font-family: var(--font);
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  input[type="text"]:focus,
+  input[type="password"]:focus,
+  select:focus,
+  textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-dim);
+  }
+
+  select {
+    cursor: pointer;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    padding-right: 32px;
+  }
+
+  select option {
+    background: #1a1a2e;
+    color: var(--text);
+  }
+
+  textarea {
+    resize: vertical;
+    min-height: 80px;
+    line-height: 1.5;
+  }
+
+  .api-key-field {
+    position: relative;
+  }
+
+  .api-key-field input {
+    padding-right: 40px;
+  }
+
+  .api-key-status {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 14px;
+  }
+
+  .field-hint {
+    font-size: 11px;
+    color: var(--text-dim);
+    line-height: 1.4;
+  }
+
+  .hidden {
+    display: none !important;
+  }
+
+  /* ── Generate Button ──────────────────────────────────────────── */
+
+  .generate-btn {
+    width: 100%;
+    padding: 12px 20px;
+    background: linear-gradient(135deg, var(--accent), #7c3aed);
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    font-family: var(--font);
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .generate-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 20px var(--accent-glow);
+  }
+
+  .generate-btn:active:not(:disabled) {
+    transform: translateY(0);
+  }
+
+  .generate-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .generate-btn .spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* ── Stats Bar ────────────────────────────────────────────────── */
+
+  .stats-bar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+
+  .stat {
+    background: var(--panel-surface);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 10px;
+    text-align: center;
+  }
+
+  .stat-value {
+    font-size: 18px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    line-height: 1.2;
+  }
+
+  .stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-dim);
+    margin-top: 2px;
+  }
+
+  .stat-value.accent {
+    color: var(--accent-hover);
+  }
+
+  .stat-value.success {
+    color: var(--success);
+  }
+
+  .stat-value.error {
+    color: var(--error);
+  }
+
+  /* ── Raw Output ───────────────────────────────────────────────── */
+
+  .raw-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0;
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-family: var(--font);
+    cursor: pointer;
+    transition: color 0.15s;
+  }
+
+  .raw-toggle:hover {
+    color: var(--text);
+  }
+
+  .raw-toggle-arrow {
+    transition: transform 0.2s;
+    font-size: 10px;
+  }
+
+  .raw-toggle-arrow.open {
+    transform: rotate(180deg);
+  }
+
+  .raw-output {
+    max-height: 200px;
+    overflow-y: auto;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--text-muted);
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  .raw-output::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  .raw-output::-webkit-scrollbar-thumb {
+    background: var(--panel-border);
+    border-radius: 4px;
+  }
+
+  .raw-line {
+    display: block;
+    padding: 1px 0;
+  }
+
+  .raw-line.valid {
+    color: var(--success);
+  }
+
+  .raw-line.invalid {
+    color: var(--error);
+    opacity: 0.7;
+  }
+
+  .raw-line.non-json {
+    color: var(--warning);
+    opacity: 0.5;
+  }
+
+  /* ── Error Banner ─────────────────────────────────────────────── */
+
+  .error-banner {
+    background: var(--error-bg);
+    border: 1px solid var(--error-border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: #fca5a5;
+  }
+
+  .error-banner strong {
+    color: var(--error);
+    display: block;
+    margin-bottom: 4px;
+    font-size: 13px;
+  }
+
+  .error-banner code {
+    display: inline-block;
+    background: rgba(0, 0, 0, 0.3);
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    margin-top: 4px;
+    color: #fde68a;
+  }
+
+  /* ── Render Area ──────────────────────────────────────────────── */
+
+  .render-placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: #94a3b8;
+    pointer-events: none;
+    transition: opacity 0.3s ease;
+  }
+
+  .render-placeholder.hidden {
+    opacity: 0;
+    pointer-events: none;
+    display: flex !important;
+  }
+
+  .render-placeholder-icon {
+    width: 64px;
+    height: 64px;
+    border-radius: 16px;
+    background: rgba(99, 102, 241, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+  }
+
+  .render-placeholder p {
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .render-placeholder span {
+    font-size: 12px;
+    color: #64748b;
+  }
+
+  #render-target {
+    min-height: 100%;
+  }
+
+  /* ── Separator ────────────────────────────────────────────────── */
+
+  .separator {
+    height: 1px;
+    background: var(--panel-border);
+    margin: 4px 0;
+  }
+
+  /* ── Responsive ───────────────────────────────────────────────── */
+
+  @media (max-width: 800px) {
+    .app {
+      flex-direction: column;
+    }
+
+    .panel {
+      width: 100%;
+      min-width: auto;
+      max-height: 50vh;
+      border-right: none;
+      border-bottom: 1px solid var(--panel-border);
+    }
+
+    .render-area {
+      min-height: 50vh;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- ── Control Panel ──────────────────────────────────────────── -->
+  <aside class="panel">
+    <div class="panel-header">
+      <div class="brand">
+        <div class="brand-icon">&#x26A1;</div>
+        <h1>Stinger</h1>
+      </div>
+      <p class="brand-sub">LLM &rarr; DOM in real-time</p>
+    </div>
+
+    <div class="panel-body">
+
+      <!-- Provider -->
+      <div class="field-group">
+        <label class="field-label">Provider</label>
+        <div class="radio-group" id="provider-selector">
+          <button class="radio-option active" data-provider="ollama">
+            <span class="dot"></span> Ollama (Local)
+          </button>
+          <button class="radio-option" data-provider="cerebras">
+            <span class="dot"></span> Cerebras (Cloud)
+          </button>
+        </div>
+      </div>
+
+      <!-- Ollama URL -->
+      <div class="field-group" id="ollama-url-group">
+        <label class="field-label">Ollama URL</label>
+        <input type="text" id="ollama-url" value="http://localhost:4000" spellcheck="false">
+      </div>
+
+      <!-- Cerebras API Key -->
+      <div class="field-group hidden" id="cerebras-key-group">
+        <label class="field-label">Cerebras API Key</label>
+        <div class="api-key-field">
+          <input type="password" id="cerebras-key" placeholder="csk-..." spellcheck="false">
+          <span class="api-key-status" id="key-status"></span>
+        </div>
+        <p class="field-hint">Stored in localStorage. Never sent anywhere except Cerebras.</p>
+      </div>
+
+      <!-- Model -->
+      <div class="field-group">
+        <label class="field-label">Model</label>
+        <select id="model-select">
+          <option value="">Loading models...</option>
+        </select>
+      </div>
+
+      <!-- Prompt -->
+      <div class="field-group">
+        <label class="field-label">Prompt</label>
+        <textarea id="prompt" rows="3">A project management dashboard with task metrics, team progress chart, and recent activity table</textarea>
+      </div>
+
+      <!-- Generate -->
+      <button class="generate-btn" id="generate-btn">
+        <span id="btn-text">Generate UI</span>
+      </button>
+
+      <!-- Error banner -->
+      <div class="error-banner hidden" id="error-banner"></div>
+
+      <div class="separator"></div>
+
+      <!-- Stats -->
+      <div class="stats-bar">
+        <div class="stat">
+          <div class="stat-value accent" id="stat-speed">--</div>
+          <div class="stat-label">tok/s</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value" id="stat-lines">0</div>
+          <div class="stat-label">lines</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value success" id="stat-valid">0</div>
+          <div class="stat-label">valid</div>
+        </div>
+        <div class="stat">
+          <div class="stat-value error" id="stat-errors">0</div>
+          <div class="stat-label">errors</div>
+        </div>
+      </div>
+
+      <!-- Render mode -->
+      <div class="field-group">
+        <label class="field-label">Render Mode</label>
+        <div style="display:flex;gap:6px">
+          <button class="mode-btn active" id="mode-stream" style="flex:1;padding:6px 0;border-radius:6px;border:1px solid var(--panel-border);background:var(--accent);color:white;cursor:pointer;font-size:11px;font-weight:500">Stream</button>
+          <button class="mode-btn" id="mode-buffer" style="flex:1;padding:6px 0;border-radius:6px;border:1px solid var(--panel-border);background:var(--panel-surface);color:var(--text-muted);cursor:pointer;font-size:11px;font-weight:500">Buffer</button>
+        </div>
+      </div>
+
+      <!-- Raw output -->
+      <div class="field-group">
+        <button class="raw-toggle" id="raw-toggle">
+          <span>Raw JSONL Output</span>
+          <span class="raw-toggle-arrow" id="raw-arrow">&#x25BC;</span>
+        </button>
+        <div class="raw-output hidden" id="raw-output"></div>
+      </div>
+
+    </div>
+  </aside>
+
+  <!-- ── Render Target ──────────────────────────────────────────── -->
+  <main class="render-area" id="render-area">
+    <div class="render-placeholder" id="placeholder">
+      <div class="render-placeholder-icon">&#x2728;</div>
+      <p>Generated UI appears here</p>
+      <span>Choose a model and click Generate</span>
+    </div>
+    <div id="render-target"></div>
+  </main>
+</div>
+
+<script type="module">
+import { StingerApp, createStreamSplitter } from '../../dist/stinger.browser.js';
+
+// ── System Prompt ────────────────────────────────────────────────
+const SYSTEM_PROMPT = `You are a UI generator. You output ONLY valid JSON lines (one JSON object per line). No text, no markdown, no code fences, no explanations. ONLY JSON lines.
+
+## Choosing the right archetype
+
+Pick the archetype that best fits the user's request:
+- Analytics, stats, monitoring, admin → dashboard-sidebar or dashboard-topnav
+- Product page, marketing, portfolio → landing-hero or landing-minimal
+- Signup, login, checkout, survey → form-single or form-wizard
+- Chat, messaging, support → chat-interface
+- Tasks, projects, inventory, game items → kanban-board
+- Data, lists, search results, leaderboards → data-table
+- Preferences, account, configuration → settings-page
+
+## Protocol
+
+Each line is a JSON object with a "pass" field. Order: skeleton first, then theme, then slots.
+
+1. skeleton (MUST be first): {"pass":"skeleton","archetype":"<name>"}
+2. theme (optional): {"pass":"theme","mode":"dark|light","accent":"#hex","radius":"none|sm|md|lg|full","font":"sans|mono|serif","spacing":"compact|normal|relaxed"}
+3. slot (one per slot): {"pass":"slot","id":"<slot_id>",...fields}
+   Indexed slots: "metric.0", "card.1", "field.2" etc.
+
+## Archetypes
+
+dashboard-sidebar: nav(required,items[]), metric.N(label,value,trend,trendDirection), chart.N(type,title,data[],labels[]), table.N(columns[],rows[])
+dashboard-topnav: nav(required,items[]), metric.N, chart.N, action.N(label,variant)
+landing-hero: hero(required,title,subtitle), feature.N(icon,title,description), cta(label,href,variant), testimonial.N(quote,author,role)
+landing-minimal: hero(required,title,subtitle), cta(label,href)
+form-wizard: step.N(required,title,description), field.N(type,label,placeholder,required), action.N(label,variant)
+form-single: field.N(required,type,label,placeholder), action.N(label,variant)
+chat-interface: message.N(role,content,timestamp), input(placeholder), sidebar.N(title,items[])
+kanban-board: column.N(required,title,color), card.N(column,title,description,tags[],assignee)
+data-table: column.N(required,title), filter.N(key,type,label), action.N(label,variant)
+settings-page: section.N(required,title,icon,description), field.N(type,label,section)
+
+## Example 1: Kanban board
+
+{"pass":"skeleton","archetype":"kanban-board"}
+{"pass":"theme","mode":"dark","accent":"#f59e0b","radius":"md","font":"sans","spacing":"normal"}
+{"pass":"slot","id":"column.0","title":"Backlog","color":"#64748b"}
+{"pass":"slot","id":"column.1","title":"In Progress","color":"#3b82f6"}
+{"pass":"slot","id":"column.2","title":"Done","color":"#22c55e"}
+{"pass":"slot","id":"card.0","column":"Backlog","title":"Design login page","tags":["UI","P1"],"assignee":"Alice"}
+{"pass":"slot","id":"card.1","column":"In Progress","title":"Fix payment bug","tags":["Bug","Urgent"],"assignee":"Bob"}
+{"pass":"slot","id":"card.2","column":"Done","title":"Deploy v2.0","tags":["DevOps"],"assignee":"Carol"}
+
+## Example 2: Chat interface
+
+{"pass":"skeleton","archetype":"chat-interface"}
+{"pass":"theme","mode":"dark","accent":"#8b5cf6","radius":"lg","font":"sans","spacing":"normal"}
+{"pass":"slot","id":"sidebar.0","title":"Conversations","items":["General","Support","Random"]}
+{"pass":"slot","id":"message.0","role":"user","content":"Hey, how do I reset my password?","timestamp":"2:30 PM"}
+{"pass":"slot","id":"message.1","role":"assistant","content":"Go to Settings > Security > Reset Password.","timestamp":"2:31 PM"}
+{"pass":"slot","id":"input","placeholder":"Type a message..."}
+
+## Example 3: Data table
+
+{"pass":"skeleton","archetype":"data-table"}
+{"pass":"theme","mode":"light","accent":"#6366f1","radius":"md","font":"sans","spacing":"normal"}
+{"pass":"slot","id":"column.0","title":"Name"}
+{"pass":"slot","id":"column.1","title":"Score"}
+{"pass":"slot","id":"column.2","title":"Rank"}
+{"pass":"slot","id":"filter.0","key":"name","type":"text","label":"Search"}
+{"pass":"slot","id":"action.0","label":"Export CSV","variant":"secondary"}
+
+## Rules
+
+- First line MUST be skeleton with an archetype from the list above
+- Every line MUST be valid JSON
+- Match the archetype to the user's request — do NOT always use dashboard
+- Use creative, relevant content that matches what the user asked for
+- Fill 3+ indexed slots for richness
+- Index from 0
+
+Now generate a complete UI based on the user's request. Output ONLY JSON lines.`;
+
+// ── DOM refs ──────────────────────────────────────────────────────
+const $ = (sel) => document.querySelector(sel);
+const providerBtns = document.querySelectorAll('[data-provider]');
+const ollamaUrlGroup = $('#ollama-url-group');
+const cerebrasKeyGroup = $('#cerebras-key-group');
+const ollamaUrlInput = $('#ollama-url');
+const cerebrasKeyInput = $('#cerebras-key');
+const keyStatus = $('#key-status');
+const modelSelect = $('#model-select');
+const promptArea = $('#prompt');
+const generateBtn = $('#generate-btn');
+const btnText = $('#btn-text');
+const errorBanner = $('#error-banner');
+const rawToggle = $('#raw-toggle');
+const rawArrow = $('#raw-arrow');
+const rawOutput = $('#raw-output');
+const placeholder = $('#placeholder');
+const renderArea = $('#render-area');
+const statSpeed = $('#stat-speed');
+const statLines = $('#stat-lines');
+const statValid = $('#stat-valid');
+const statErrors = $('#stat-errors');
+
+const modeStreamBtn = $('#mode-stream');
+const modeBufferBtn = $('#mode-buffer');
+
+// ── State ──────────────────────────────────────────────────────────
+let provider = 'ollama';
+let generating = false;
+let abortController = null;
+let rawVisible = false;
+let app = null;
+let renderMode = 'stream'; // 'stream' or 'buffer'
+let lastOutput = '';        // accumulated JSONL from last generation
+let lastPrompt = '';        // what the user originally asked for
+let currentOutput = '';     // JSONL being accumulated during current generation
+
+// Cerebras model list — gpt-oss-120b supports predicted outputs
+const CEREBRAS_MODELS = ['gpt-oss-120b', 'llama-3.3-70b', 'llama-3.1-8b'];
+
+// ── Init ────────────────────────────────────────────────────────────
+async function init() {
+  // Create StingerApp
+  app = await StingerApp.create('#render-target');
+
+  // Restore persisted settings
+  const savedKey = localStorage.getItem('cerebras-api-key');
+  if (savedKey) {
+    cerebrasKeyInput.value = savedKey;
+    keyStatus.textContent = '\u2705';
+  }
+
+  const savedProvider = localStorage.getItem('stinger-provider');
+  if (savedProvider === 'cerebras') {
+    switchProvider('cerebras');
+  } else {
+    fetchOllamaModels();
+  }
+
+  const savedUrl = localStorage.getItem('stinger-ollama-url');
+  if (savedUrl) ollamaUrlInput.value = savedUrl;
+}
+
+// ── Provider switching ──────────────────────────────────────────────
+function switchProvider(p) {
+  provider = p;
+  localStorage.setItem('stinger-provider', p);
+
+  providerBtns.forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.provider === p);
+  });
+
+  if (p === 'ollama') {
+    ollamaUrlGroup.classList.remove('hidden');
+    cerebrasKeyGroup.classList.add('hidden');
+    fetchOllamaModels();
+  } else {
+    ollamaUrlGroup.classList.add('hidden');
+    cerebrasKeyGroup.classList.remove('hidden');
+    populateCerebrasModels();
+  }
+
+  hideError();
+}
+
+providerBtns.forEach(btn => {
+  btn.addEventListener('click', () => switchProvider(btn.dataset.provider));
+});
+
+// ── Ollama model loading ────────────────────────────────────────────
+async function fetchOllamaModels() {
+  const url = ollamaUrlInput.value.replace(/\/+$/, '');
+  modelSelect.innerHTML = '<option value="">Loading...</option>';
+  hideError();
+
+  try {
+    const res = await fetch(`${url}/api/tags`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+
+    const SKIP = new Set(['snowflake-arctic-embed:latest', 'nomic-embed-text:latest']);
+    const models = (data.models || [])
+      .map(m => m.name)
+      .filter(n => !SKIP.has(n))
+      .sort();
+
+    if (models.length === 0) {
+      modelSelect.innerHTML = '<option value="">No models found</option>';
+      return;
+    }
+
+    modelSelect.innerHTML = models
+      .map(m => `<option value="${m}">${m}</option>`)
+      .join('');
+  } catch (err) {
+    modelSelect.innerHTML = '<option value="">Failed to load</option>';
+    showError(
+      `<strong>Cannot reach Ollama</strong>` +
+      `If Ollama is running, it likely needs CORS headers for browser requests.<br>` +
+      `Run: <code>OLLAMA_ORIGINS=* ollama serve</code>`
+    );
+  }
+}
+
+ollamaUrlInput.addEventListener('change', () => {
+  localStorage.setItem('stinger-ollama-url', ollamaUrlInput.value);
+  if (provider === 'ollama') fetchOllamaModels();
+});
+
+// ── Cerebras model list ─────────────────────────────────────────────
+function populateCerebrasModels() {
+  modelSelect.innerHTML = CEREBRAS_MODELS
+    .map(m => `<option value="${m}">${m}</option>`)
+    .join('');
+}
+
+// ── API key persistence ─────────────────────────────────────────────
+cerebrasKeyInput.addEventListener('input', () => {
+  const val = cerebrasKeyInput.value.trim();
+  if (val) {
+    localStorage.setItem('cerebras-api-key', val);
+    keyStatus.textContent = '\u2705';
+  } else {
+    localStorage.removeItem('cerebras-api-key');
+    keyStatus.textContent = '';
+  }
+});
+
+// ── Render mode toggle ──────────────────────────────────────────────
+function setRenderMode(mode) {
+  renderMode = mode;
+  const isStream = mode === 'stream';
+  modeStreamBtn.style.background = isStream ? 'var(--accent)' : 'var(--panel-surface)';
+  modeStreamBtn.style.color = isStream ? 'white' : 'var(--text-muted)';
+  modeBufferBtn.style.background = isStream ? 'var(--panel-surface)' : 'var(--accent)';
+  modeBufferBtn.style.color = isStream ? 'var(--text-muted)' : 'white';
+}
+modeStreamBtn.addEventListener('click', () => setRenderMode('stream'));
+modeBufferBtn.addEventListener('click', () => setRenderMode('buffer'));
+
+// ── Raw output toggle ───────────────────────────────────────────────
+rawToggle.addEventListener('click', () => {
+  rawVisible = !rawVisible;
+  rawOutput.classList.toggle('hidden', !rawVisible);
+  rawArrow.classList.toggle('open', rawVisible);
+});
+
+// ── Error banner ────────────────────────────────────────────────────
+function showError(html) {
+  errorBanner.innerHTML = html;
+  errorBanner.classList.remove('hidden');
+}
+
+function hideError() {
+  errorBanner.classList.add('hidden');
+}
+
+// ── Stats ───────────────────────────────────────────────────────────
+const stats = { tokens: 0, lines: 0, valid: 0, errors: 0, startTime: 0 };
+
+function resetStats() {
+  stats.tokens = 0;
+  stats.lines = 0;
+  stats.valid = 0;
+  stats.errors = 0;
+  stats.startTime = performance.now();
+  updateStatsUI();
+}
+
+function updateStatsUI() {
+  const elapsed = (performance.now() - stats.startTime) / 1000;
+  const tokPerSec = elapsed > 0.1 ? (stats.tokens / elapsed).toFixed(0) : '--';
+  statSpeed.textContent = tokPerSec;
+  statLines.textContent = stats.lines;
+  statValid.textContent = stats.valid;
+  statErrors.textContent = stats.errors;
+}
+
+// ── Generate ────────────────────────────────────────────────────────
+generateBtn.addEventListener('click', () => {
+  if (generating) {
+    // Abort current generation
+    if (abortController) abortController.abort();
+    return;
+  }
+  generate();
+});
+
+async function generate() {
+  const model = modelSelect.value;
+  if (!model) return;
+
+  const prompt = promptArea.value.trim();
+  if (!prompt) return;
+
+  if (provider === 'cerebras') {
+    const key = cerebrasKeyInput.value.trim();
+    if (!key) {
+      showError('<strong>API key required</strong>Enter your Cerebras API key above.');
+      return;
+    }
+  }
+
+  // Detect update mode: Cerebras + has previous output + prompt changed
+  const isUpdate = provider === 'cerebras' && lastOutput && prompt !== lastPrompt && lastPrompt;
+
+  // Reset state
+  generating = true;
+  abortController = new AbortController();
+  hideError();
+  rawOutput.innerHTML = '';
+  currentOutput = '';
+  app.reset();
+
+  placeholder.classList.add('hidden');
+  renderArea.classList.remove('dark-mode');
+
+  if (isUpdate) {
+    btnText.innerHTML = '<span class="spinner"></span> Updating...';
+  } else {
+    btnText.innerHTML = '<span class="spinner"></span> Generating...';
+  }
+  generateBtn.style.background = 'linear-gradient(135deg, #475569, #334155)';
+  resetStats();
+
+  // Double-buffer mode OR predicted update: freeze DOM
+  if (renderMode === 'buffer' || isUpdate) {
+    app.freeze();
+  }
+
+  try {
+    if (isUpdate) {
+      // Predicted output mode: non-streaming, instant swap
+      await predictedUpdate(model, prompt);
+    } else if (provider === 'ollama') {
+      await streamOllama(model, prompt);
+    } else {
+      await streamCerebras(model, prompt);
+    }
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      // User cancelled - fine
+    } else {
+      showError(`<strong>Generation failed</strong>${escHtml(err.message)}`);
+    }
+  } finally {
+    // Thaw if buffered — entire UI appears in one frame
+    if (app.isFrozen) {
+      app.thaw();
+    }
+    // Save output for predicted updates
+    if (currentOutput && stats.valid > 0) {
+      lastOutput = currentOutput;
+      lastPrompt = isUpdate ? lastPrompt : prompt; // keep original prompt on updates
+    }
+    generating = false;
+    btnText.textContent = lastOutput ? 'Update UI' : 'Generate UI';
+    generateBtn.style.background = '';
+    abortController = null;
+  }
+}
+
+// ── Ollama streaming ────────────────────────────────────────────────
+async function streamOllama(model, prompt) {
+  const url = ollamaUrlInput.value.replace(/\/+$/, '');
+
+  const res = await fetch(`${url}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: `Generate a UI for: ${prompt}` },
+      ],
+      stream: true,
+      options: { temperature: 0.3, num_predict: 4096 },
+    }),
+    signal: abortController.signal,
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`Ollama returned ${res.status}: ${body.slice(0, 200)}`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let ndjsonBuf = '';
+
+  const splitter = createStreamSplitter({
+    onLine: (line) => processLine(line),
+    onError: (err) => console.warn('Splitter:', err),
+  }, { minTokensForEarly: 15 });
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    ndjsonBuf += decoder.decode(value, { stream: true });
+
+    // Split NDJSON lines (Ollama envelope)
+    let nlIdx;
+    while ((nlIdx = ndjsonBuf.indexOf('\n')) !== -1) {
+      const ndjsonLine = ndjsonBuf.slice(0, nlIdx);
+      ndjsonBuf = ndjsonBuf.slice(nlIdx + 1);
+
+      if (!ndjsonLine.trim()) continue;
+
+      let parsed;
+      try { parsed = JSON.parse(ndjsonLine); } catch { continue; }
+
+      if (parsed.done) {
+        if (parsed.eval_count) {
+          stats.tokens = parsed.eval_count;
+          updateStatsUI();
+        }
+        continue;
+      }
+
+      const token = parsed.message?.content || '';
+      if (!token) continue;
+
+      stats.tokens++;
+      splitter.push(token);
+
+      if (stats.tokens % 5 === 0) updateStatsUI();
+    }
+  }
+
+  splitter.flush();
+  updateStatsUI();
+}
+
+// ── Cerebras streaming (SSE) ────────────────────────────────────────
+async function streamCerebras(model, prompt) {
+  const apiKey = cerebrasKeyInput.value.trim();
+
+  const res = await fetch('https://api.cerebras.ai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: `Generate a UI for: ${prompt}` },
+      ],
+      stream: true,
+      temperature: 0.3,
+      max_tokens: 4096,
+    }),
+    signal: abortController.signal,
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    if (res.status === 401) {
+      throw new Error('Invalid API key. Check your Cerebras key and try again.');
+    }
+    throw new Error(`Cerebras returned ${res.status}: ${body.slice(0, 200)}`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let sseBuf = '';
+
+  const splitter = createStreamSplitter({
+    onLine: (line) => processLine(line),
+    onError: (err) => console.warn('Splitter:', err),
+  }, { minTokensForEarly: 10 });
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    sseBuf += decoder.decode(value, { stream: true });
+
+    // Process SSE lines (Cerebras envelope)
+    let nlIdx;
+    while ((nlIdx = sseBuf.indexOf('\n')) !== -1) {
+      const sseLine = sseBuf.slice(0, nlIdx).trim();
+      sseBuf = sseBuf.slice(nlIdx + 1);
+
+      if (!sseLine) continue;
+      if (!sseLine.startsWith('data: ')) continue;
+
+      const data = sseLine.slice(6);
+      if (data === '[DONE]') continue;
+
+      let parsed;
+      try { parsed = JSON.parse(data); } catch { continue; }
+
+      const token = parsed.choices?.[0]?.delta?.content || '';
+      if (!token) continue;
+
+      stats.tokens++;
+      splitter.push(token);
+
+      if (stats.tokens % 5 === 0) updateStatsUI();
+    }
+  }
+
+  splitter.flush();
+  updateStatsUI();
+}
+
+// ── Cerebras predicted update (non-streaming, instant swap) ─────────
+async function predictedUpdate(model, prompt) {
+  const apiKey = cerebrasKeyInput.value.trim();
+  const t0 = performance.now();
+
+  const res = await fetch('https://api.cerebras.ai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: `Generate a UI for: ${lastPrompt}` },
+        { role: 'assistant', content: lastOutput },
+        { role: 'user', content: prompt },
+      ],
+      temperature: 0,
+      max_tokens: 2048,
+      stream: false,
+      prediction: { type: 'content', content: lastOutput },
+    }),
+    signal: abortController.signal,
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    if (res.status === 401) {
+      throw new Error('Invalid API key. Check your Cerebras key and try again.');
+    }
+    throw new Error(`Cerebras returned ${res.status}: ${body.slice(0, 200)}`);
+  }
+
+  const data = await res.json();
+  const elapsed = performance.now() - t0;
+  const content = data.choices?.[0]?.message?.content || '';
+  const usage = data.usage || {};
+  const details = usage.completion_tokens_details || {};
+
+  // Process all lines at once
+  const lines = content.split('\n').filter(l => l.trim());
+  for (const line of lines) {
+    processLine(line.trim());
+  }
+
+  stats.tokens = usage.completion_tokens || lines.length;
+  updateStatsUI();
+
+  // Show prediction stats in raw output
+  const accepted = details.accepted_prediction_tokens || 0;
+  const rejected = details.rejected_prediction_tokens || 0;
+  const total = accepted + rejected;
+  const ratio = total > 0 ? ((accepted / total) * 100).toFixed(1) : '0';
+
+  const infoSpan = document.createElement('span');
+  infoSpan.style.cssText = 'color:#22c55e;font-weight:600;display:block;margin-top:8px';
+  infoSpan.textContent = `⚡ Predicted: ${accepted}/${total} tokens matched (${ratio}%) — ${Math.round(elapsed)}ms`;
+  rawOutput.appendChild(infoSpan);
+}
+
+// ── Process a complete render line ──────────────────────────────────
+function processLine(line) {
+  stats.lines++;
+
+  // Check if it's valid JSON
+  const isJson = line.startsWith('{');
+  let isValid = false;
+
+  if (isJson) {
+    try {
+      const parsed = JSON.parse(line);
+      if (parsed.pass) {
+        app.apply(line);
+        isValid = true;
+        stats.valid++;
+        // Track raw output for predicted updates (skip deltas — they're splitter artifacts)
+        if (parsed.pass !== 'delta') {
+          currentOutput += (currentOutput ? '\n' : '') + line;
+        }
+
+        // Detect dark theme for render area background
+        if (parsed.pass === 'theme' && parsed.mode === 'dark') {
+          renderArea.classList.add('dark-mode');
+        } else if (parsed.pass === 'theme' && parsed.mode === 'light') {
+          renderArea.classList.remove('dark-mode');
+        }
+      } else {
+        stats.errors++;
+      }
+    } catch {
+      stats.errors++;
+    }
+  } else {
+    stats.errors++;
+  }
+
+  // Append to raw output
+  const span = document.createElement('span');
+  span.className = `raw-line ${isValid ? 'valid' : isJson ? 'invalid' : 'non-json'}`;
+  span.textContent = line;
+  rawOutput.appendChild(span);
+  rawOutput.appendChild(document.createTextNode('\n'));
+  rawOutput.scrollTop = rawOutput.scrollHeight;
+
+  updateStatsUI();
+}
+
+// ── Helpers ─────────────────────────────────────────────────────────
+function escHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+// ── Boot ────────────────────────────────────────────────────────────
+init();
+</script>
+
+</body>
+</html>
