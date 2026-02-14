@@ -192,12 +192,42 @@ let app = null;
 let ws = null;
 let lineCount = 0;
 let eventCount = 0;
+let errorCount = 0;
 const seenEventIds = new Set();
+
+// ── Debug: report state to incubator ──
+async function reportDebug(msg) {
+  try {
+    await fetch('/api/default/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'debug.page', data: { msg, lines: lineCount, events: eventCount, errors: errorCount, appOk: !!app, ts: Date.now() }, agentId: 'browser' }),
+    });
+  } catch {}
+}
+
+// ── Global error handlers ──
+window.onerror = (msg, src, line, col, err) => {
+  log(`JS ERROR: ${msg} (${src}:${line}:${col})`, 'error');
+  reportDebug(`onerror: ${msg}`);
+};
+window.onunhandledrejection = (e) => {
+  log(`UNHANDLED: ${e.reason}`, 'error');
+  reportDebug(`unhandled: ${e.reason}`);
+};
 
 // ── Init Stinger ──
 async function init() {
-  app = await StingerApp.create('#render-target', { scan: false });
-  connect();
+  try {
+    log('Initializing StingerApp...', 'control');
+    app = await StingerApp.create('#render-target', { scan: false });
+    log('StingerApp created OK', 'control');
+    reportDebug('StingerApp created OK');
+    connect();
+  } catch (e) {
+    log(`INIT FAILED: ${e.message}`, 'error');
+    reportDebug(`init failed: ${e.message}\n${e.stack}`);
+  }
 }
 
 // ── WebSocket ──
@@ -257,8 +287,8 @@ function handleEvent(event) {
 
   // ── Render commands ──
   if (eventType === 'render.line') {
-    const line = data.line || data;
-    if (typeof line === 'string' && line.startsWith('{')) {
+    const line = typeof data === 'string' ? data : (data.line || '');
+    if (typeof line === 'string' && line.trim()) {
       applyLine(line);
     }
   }
@@ -267,7 +297,7 @@ function handleEvent(event) {
   else if (eventType === 'render.batch') {
     const lines = data.lines || [];
     for (const line of lines) {
-      if (typeof line === 'string') applyLine(line);
+      if (typeof line === 'string' && line.trim()) applyLine(line);
     }
   }
 
@@ -297,24 +327,15 @@ function handleEvent(event) {
 
 function applyLine(line) {
   try {
-    const parsed = JSON.parse(line);
-    if (!parsed.pass) return;
-
     app.apply(line);
     lineCount++;
     statLines.textContent = lineCount;
     placeholder.classList.add('hidden');
-
-    // Dark mode detection
-    if (parsed.pass === 'theme' && parsed.mode === 'dark') {
-      renderArea.classList.add('dark-mode');
-    } else if (parsed.pass === 'theme' && parsed.mode === 'light') {
-      renderArea.classList.remove('dark-mode');
-    }
-
-    log(`${parsed.pass}: ${parsed.id || parsed.archetype || JSON.stringify(parsed).slice(0, 60)}`, 'render');
+    log(line.length > 80 ? line.slice(0, 77) + '...' : line, 'render');
   } catch (e) {
-    log(`Apply error: ${e.message}`, 'error');
+    errorCount++;
+    log(`Apply error: ${e.message} — line: ${line.slice(0, 60)}`, 'error');
+    reportDebug(`apply error: ${e.message} | line: ${line.slice(0, 100)}`);
   }
 }
 
@@ -322,7 +343,9 @@ function tryParse(s) {
   try { return JSON.parse(s); } catch { return s; }
 }
 
-// ── Log ──
+// ── Log (open by default for debugging) ──
+logToggle.checked = true;
+logArea.classList.add('open');
 logToggle.addEventListener('change', () => {
   logArea.classList.toggle('open', logToggle.checked);
 });
@@ -335,6 +358,7 @@ function log(text, cls = '') {
   logArea.scrollTop = logArea.scrollHeight;
 }
 
+log('Page loaded, importing StingerApp...', 'control');
 init();
 </script>
 </body>
