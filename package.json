@@ -37,11 +37,11 @@
     "bundle": "node bundle.js"
   },
   "devDependencies": {
-    "@types/node": "^25.2.3",
+    "@types/node": "^25.9.13",
     "esbuild": "^0.28.2",
-    "happy-dom": "^17.4.4",
-    "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "happy-dom": "^21.0.4",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
   },
   "keywords": [
     "web-components",
