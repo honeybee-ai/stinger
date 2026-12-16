@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "LLM-native Web Components — streaming JSONL to real DOM",
   "type": "module",
+  "packageManager": "pnpm@11.25.0",
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -32,10 +33,8 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "test": "vitest run",
-    "test:watch": "vitest"
-  },
-  "dependencies": {
-    "@honeybee-ai/carapace": "^1.0.2"
+    "test:watch": "vitest",
+    "bundle": "node bundle.js"
   },
   "devDependencies": {
     "@types/node": "^25.2.3",

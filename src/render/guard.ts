@@ -5,9 +5,11 @@ import type { ScanFn } from './engine.js';
  * Dynamically imports @honeybee-ai/carapace to keep it optional.
  * If carapace is not installed, returns a no-op scan that passes everything.
  */
+const SCANNER_MODULE: string = '@honeybee-ai/carapace';
+
 export async function createGuard(): Promise<ScanFn> {
   try {
-    const carapace = await import('@honeybee-ai/carapace');
+    const carapace = await import(/* @vite-ignore */ SCANNER_MODULE);
     const scanImpl = carapace.scan || carapace.default?.scan;
     if (typeof scanImpl !== 'function') {
       return noopScan;

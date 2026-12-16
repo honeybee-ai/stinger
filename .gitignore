@@ -2,3 +2,16 @@ node_modules/
 dist/
 *.tsbuildinfo
 .DS_Store
+
+# local agent tooling
+.claude/
+.cursor/
+.cursorrules
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+.github/copilot-instructions.md
+.context/
+.omega/
+plans/
+docs/superpowers/
