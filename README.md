@@ -3,11 +3,11 @@
 [![quality](https://github.com/honeybee-ai/stinger/actions/workflows/quality.yml/badge.svg)](https://github.com/honeybee-ai/stinger/actions/workflows/quality.yml)
 [![license](https://img.shields.io/github/license/honeybee-ai/stinger)](LICENSE)
 
-Stinger renders LLM output as a real UI while the model is still writing it. The model emits one JSON object per line (a skeleton, a theme, then slot fills and deltas); a headless engine tracks the state of each line and a set of Web Components mounts it into the DOM as it arrives. The wire format is specified in [protocol.md](protocol.md).
+Stinger is an early experiment in agent-driven interfaces: agents that output a UI instead of text. The model emits one JSON object per line (a skeleton, a theme, then slot fills and deltas), and each line is mounted as real Web Components while the model is still writing. Events go the other way: clicks, input and navigation in that UI can be passed straight to an agent, which answers with more lines and so controls the interface's state and routes. The wire format is specified in [protocol.md](protocol.md).
 
 ## Status
 
-An experiment from February 2026, not maintained. It is not published to npm: install it from a clone. The test suite (204 tests) runs under happy-dom. The demos in `examples/` need a model endpoint (Ollama, Cerebras or WebLLM) and are not exercised by CI.
+Built in February 2026 and not maintained. It is not published to npm: install it from a clone. The test suite (204 tests) runs under happy-dom. The demos in `examples/` need a model endpoint (Ollama, Cerebras or WebLLM) and are not exercised by CI.
 
 ## Use
 
@@ -43,6 +43,21 @@ const render = await HiveRender.create();
 render.apply('{"pass":"skeleton","archetype":"landing-hero"}');
 console.log(render.getRemainingSlotIds()); // [ 'hero', 'cta' ]
 ```
+
+## Events back to the agent
+
+`createEventRelay` listens on the app's root element and hands every `stinger:*` event (`action-click`, `input-submit`, `nav-click`, `filter-change`, `field-change` and others) to a function you supply. `createWsRelay` sends the same events over a WebSocket.
+
+```js
+import { createEventRelay } from './dist/stinger.browser.js';
+
+createEventRelay(document.querySelector('#app'), async (name, detail) => {
+  const lines = await agent.decide(name, detail); // your agent: returns JSONL lines
+  for (const line of lines) app.apply(line);      // a skeleton changes the route, a delta changes the state
+});
+```
+
+No agent ships with the repo: `agent.decide` stands for yours.
 
 ## Layouts
 
