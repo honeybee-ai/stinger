@@ -10,8 +10,8 @@ The Hive Render Protocol defines a line-oriented JSON streaming format for progr
 **Design goals**:
 - First pixels in ~50ms (pre-built archetype layouts)
 - Each JSON line is self-contained (no partial JSON, no buffering)
-- Framework-agnostic consumer (the library uses React internally; consumers don't need it)
-- Carapace-scanned before DOM touch (security by default)
+- Framework-agnostic consumer (the DOM layer is plain Web Components)
+- Optional scan hook runs on every line before the DOM is touched
 
 ## Wire Format
 
@@ -155,7 +155,7 @@ A single render target can receive lines from **N concurrent channels**. Each ch
 7. **Lines are independent**. Each line is a complete operation. No line depends on buffering or combining with other lines.
 8. **Channels interleave freely**. Lines from N concurrent channels can arrive in any order. The renderer processes each line as it arrives.
 9. **Invalid JSON lines are skipped** (logged as errors, never crash the renderer).
-10. **Security**: Every line MUST be scanned by Carapace before DOM manipulation. Blocked lines are skipped and fire `onThreat`.
+10. **Security**: When a scan function is configured, every line is scanned before DOM manipulation. Blocked lines are skipped and fire `onThreat`.
 
 ## Archetype Catalog (v0)
 
@@ -362,7 +362,7 @@ CSS custom properties set by `pass:theme`:
 {"pass":"slot","id":"hero","title":"Ship faster with AI agents","subtitle":"Coordinated fleets that build while you sleep"}
 {"pass":"slot","id":"feature.0","icon":"zap","title":"Instant Deploy","description":"One YAML file to production"}
 {"pass":"slot","id":"feature.1","icon":"users","title":"Team of Agents","description":"Frontend, backend, infra — all coordinated"}
-{"pass":"slot","id":"feature.2","icon":"shield","title":"Secure by Default","description":"Carapace scans every tool call"}
+{"pass":"slot","id":"feature.2","icon":"shield","title":"Secure by Default","description":"Every line is scanned before it renders"}
 {"pass":"slot","id":"cta","label":"Start Building","variant":"primary"}
 {"pass":"variant","title":"Concept B — Vibrant Cards"}
 {"pass":"skeleton","archetype":"landing-hero"}
