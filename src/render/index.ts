@@ -67,7 +67,7 @@ import type { TelemetrySink } from './telemetry.js';
 // ── HiveRender facade ──────────────────────────────────────────────
 
 export interface HiveRenderOptions {
-  /** Enable Carapace scanning (default: true if carapace is installed) */
+  /** Enable scanning (default: true when the optional @honeybee-ai/carapace package is resolvable) */
   scan?: boolean;
   /** Custom scan function (overrides Carapace) */
   scanFn?: RenderEngineOptions['scan'];
@@ -118,7 +118,7 @@ export class HiveRender {
     let targetEl: HTMLElement | null = null;
     if (typeof opts.target === 'string' && typeof document !== 'undefined') {
       targetEl = document.querySelector(opts.target);
-    } else if (opts.target instanceof HTMLElement) {
+    } else if (typeof HTMLElement !== 'undefined' && opts.target instanceof HTMLElement) {
       targetEl = opts.target;
     }
 
